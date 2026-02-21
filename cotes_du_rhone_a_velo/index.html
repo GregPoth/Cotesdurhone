@@ -1,0 +1,990 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ViaRhona - Trace velo, eau et ravitaillement</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" referrerpolicy="no-referrer" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-0: #f3f7f8;
+      --bg-1: #dce8ea;
+      --card: #ffffff;
+      --ink: #1b2730;
+      --muted: #4f6875;
+      --route: #1f6feb;
+      --water: #0ea5e9;
+      --supply: #f97316;
+      --supply-route: #ea580c;
+      --border: #d0dde2;
+      --shadow: 0 16px 30px rgba(28, 53, 63, 0.15);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 80% 20%, #fdf8ec 0%, var(--bg-0) 45%, var(--bg-1) 100%);
+      min-height: 100vh;
+    }
+
+    .app {
+      width: min(1280px, calc(100% - 24px));
+      margin: 12px auto 18px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .panel {
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.9) 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .header {
+      padding: 14px 16px 8px;
+      display: grid;
+      gap: 10px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.1rem, 2vw, 1.45rem);
+      letter-spacing: 0.02em;
+    }
+
+    .header-subline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      align-items: center;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .status-pill {
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.84rem;
+      border: 1px solid #c7d8df;
+      color: #2d4a57;
+      background: #eef7fa;
+    }
+
+    .controls {
+      padding: 0 16px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      align-items: center;
+    }
+
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.9rem;
+      color: #2f3f48;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+
+    .toggle input {
+      margin: 0;
+      accent-color: #255f7f;
+    }
+
+    .stats {
+      padding: 0 16px 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+      gap: 10px;
+    }
+
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 9px 10px;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-weight: 700;
+      font-size: 1.02rem;
+      letter-spacing: 0.02em;
+    }
+
+    #map {
+      height: 62vh;
+      min-height: 360px;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .profile-wrap {
+      padding: 10px 12px 10px;
+      height: 260px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(240, 247, 250, 0.9));
+    }
+
+    #profileChart {
+      width: 100%;
+      height: 100%;
+    }
+
+    .footer {
+      padding: 10px 14px 14px;
+      color: var(--muted);
+      font-size: 0.84rem;
+      display: grid;
+      gap: 6px;
+    }
+
+    .legend-line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      align-items: center;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 5px;
+      transform: translateY(1px);
+    }
+
+    .route-dot { background: var(--route); }
+    .water-dot { background: var(--water); }
+    .supply-dot { background: var(--supply); }
+    .supply-route-dot { background: var(--supply-route); }
+
+    .water-icon,
+    .supply-icon,
+    .supply-route-icon {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
+    }
+
+    .water-icon {
+      background: var(--water);
+    }
+
+    .supply-icon {
+      background: var(--supply);
+    }
+
+    .supply-route-icon {
+      background: var(--supply-route);
+    }
+
+    .leaflet-popup-content {
+      font-family: "Space Grotesk", "Avenir Next", "Segoe UI", sans-serif;
+      font-size: 0.9rem;
+      line-height: 1.3;
+    }
+
+    .popup-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .popup-meta {
+      color: #425a67;
+      font-size: 0.82rem;
+    }
+
+    .bike-sync-marker {
+      background: none;
+      border: none;
+    }
+
+    .bike-sync-marker .bike-pin {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: rgba(31, 111, 235, 0.95);
+      color: #fff;
+      border: 2px solid #fff;
+      box-shadow: 0 6px 12px rgba(0, 0, 0, 0.28);
+      font-size: 0.9rem;
+    }
+
+    .hint {
+      margin: 0;
+    }
+
+    @media (max-width: 760px) {
+      .app {
+        width: calc(100% - 12px);
+        margin: 6px auto 12px;
+      }
+
+      #map {
+        height: 52vh;
+        min-height: 280px;
+      }
+
+      .profile-wrap {
+        height: 230px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="panel">
+      <div class="header">
+        <h1 id="routeTitle">ViaRhona - trace GPX velo route</h1>
+        <div class="header-subline">
+          <span id="routeInfo">Chargement de la trace...</span>
+          <span id="loadStatus" class="status-pill">Initialisation</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="toggle">
+          <input type="checkbox" id="toggleWater" checked />
+          Points d'eau
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="toggleSupply" checked />
+          Ravitaillement
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="toggleSupplyOnTrack" checked />
+          Ravitaillement sur trace
+        </label>
+        <label class="toggle">
+          Import GPX
+          <input type="file" id="gpxInput" accept=".gpx,application/gpx+xml,application/xml,text/xml" />
+        </label>
+      </div>
+
+      <div class="stats">
+        <article class="stat">
+          <div class="stat-label">Distance totale</div>
+          <div id="statDistance" class="stat-value">-</div>
+        </article>
+        <article class="stat">
+          <div class="stat-label">Denivele positif</div>
+          <div id="statAscent" class="stat-value">-</div>
+        </article>
+        <article class="stat">
+          <div class="stat-label">Denivele negatif</div>
+          <div id="statDescent" class="stat-value">-</div>
+        </article>
+        <article class="stat">
+          <div class="stat-label">Points d'eau proches</div>
+          <div id="statWater" class="stat-value">-</div>
+        </article>
+        <article class="stat">
+          <div class="stat-label">Ravitaillements proches</div>
+          <div id="statSupply" class="stat-value">-</div>
+        </article>
+        <article class="stat">
+          <div class="stat-label">Repere profil</div>
+          <div id="syncInfo" class="stat-value">km -</div>
+        </article>
+      </div>
+
+      <div id="map"></div>
+      <div class="profile-wrap">
+        <canvas id="profileChart"></canvas>
+      </div>
+
+      <div class="footer">
+        <div class="legend-line">
+          <span><span class="dot route-dot"></span>Trace GPX</span>
+          <span><span class="dot water-dot"></span>Points d'eau proches</span>
+          <span><span class="dot supply-dot"></span>Commerces / bars / restos proches</span>
+          <span><span class="dot supply-route-dot"></span>Points de ravitaillement projetes sur la trace</span>
+        </div>
+        <p class="hint">Les POI proviennent d'OpenStreetMap et sont filtres a moins de 600 m de la trace.</p>
+        <p class="hint">Si la trace ne se charge pas en ouvrant le fichier directement, lance un serveur local dans ce dossier.</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const DEFAULT_GPX_FILE = "viarhona-lyon-valence-la-voulte-sur-rhone.gpx";
+    const MAX_POI_DISTANCE_METERS = 600;
+    const TRACK_GROUPING_DISTANCE_KM = 0.8;
+
+    const WATER_RULES = {
+      amenity: new Set(["drinking_water", "fountain"]),
+      man_made: new Set(["water_tap"])
+    };
+
+    const SUPPLY_AMENITIES = new Set([
+      "bar", "cafe", "restaurant", "fast_food", "pub", "biergarten", "food_court", "ice_cream"
+    ]);
+
+    const SUPPLY_SHOPS = new Set([
+      "supermarket", "convenience", "bakery", "greengrocer", "butcher"
+    ]);
+
+    let map;
+    let routeLayer;
+    let waterLayer;
+    let supplyLayer;
+    let supplyOnTrackLayer;
+    let syncMarker;
+    let profileChart;
+
+    let routeTitle = "Trace GPX";
+    let routePoints = [];
+    let waterPois = [];
+    let supplyPois = [];
+    let supplyStops = [];
+
+    const loadStatusEl = document.getElementById("loadStatus");
+
+    function setStatus(text, type = "info") {
+      loadStatusEl.textContent = text;
+      if (type === "error") {
+        loadStatusEl.style.background = "#fee2e2";
+        loadStatusEl.style.color = "#7f1d1d";
+        loadStatusEl.style.borderColor = "#fecaca";
+      } else if (type === "ok") {
+        loadStatusEl.style.background = "#dcfce7";
+        loadStatusEl.style.color = "#14532d";
+        loadStatusEl.style.borderColor = "#bbf7d0";
+      } else {
+        loadStatusEl.style.background = "#eef7fa";
+        loadStatusEl.style.color = "#2d4a57";
+        loadStatusEl.style.borderColor = "#c7d8df";
+      }
+    }
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = Math.PI / 180;
+      const dLat = (lat2 - lat1) * toRad;
+      const dLon = (lon2 - lon1) * toRad;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    }
+
+    function formatKm(value) {
+      return `${value.toFixed(1)} km`;
+    }
+
+    function formatMeters(value) {
+      return `${Math.round(value)} m`;
+    }
+
+    function parseGpx(xmlText) {
+      const xml = new DOMParser().parseFromString(xmlText, "application/xml");
+      if (xml.querySelector("parsererror")) {
+        throw new Error("Le fichier GPX n'est pas valide.");
+      }
+
+      const tracks = Array.from(xml.getElementsByTagNameNS("*", "trk"));
+      const trackNames = tracks
+        .map((trk) => trk.getElementsByTagNameNS("*", "name")[0]?.textContent?.trim())
+        .filter(Boolean);
+      const firstTrackName = trackNames[0];
+      const metadataName = xml.getElementsByTagNameNS("*", "metadata")[0]?.getElementsByTagNameNS("*", "name")[0];
+      if (trackNames.length > 1 && firstTrackName) {
+        routeTitle = `${firstTrackName} + ${trackNames.length - 1} sections`;
+      } else {
+        routeTitle = firstTrackName || metadataName?.textContent?.trim() || "Trace GPX";
+      }
+
+      const segments = Array.from(xml.getElementsByTagNameNS("*", "trkseg"));
+      if (!segments.length) {
+        throw new Error("Aucun segment de trace trouve dans le GPX.");
+      }
+
+      const points = [];
+      let cumulativeDistanceMeters = 0;
+      let ascent = 0;
+      let descent = 0;
+
+      for (const segment of segments) {
+        const trkpts = Array.from(segment.getElementsByTagNameNS("*", "trkpt"));
+        let previousPoint = null;
+
+        for (const trkpt of trkpts) {
+          const lat = Number.parseFloat(trkpt.getAttribute("lat"));
+          const lon = Number.parseFloat(trkpt.getAttribute("lon"));
+          const eleNode = trkpt.getElementsByTagNameNS("*", "ele")[0];
+          const ele = eleNode ? Number.parseFloat(eleNode.textContent) : null;
+
+          const point = { lat, lon, ele, distKm: cumulativeDistanceMeters / 1000 };
+
+          if (previousPoint) {
+            const segmentDistance = haversineMeters(previousPoint.lat, previousPoint.lon, lat, lon);
+            cumulativeDistanceMeters += segmentDistance;
+            point.distKm = cumulativeDistanceMeters / 1000;
+
+            if (Number.isFinite(previousPoint.ele) && Number.isFinite(ele)) {
+              const delta = ele - previousPoint.ele;
+              if (delta > 0) {
+                ascent += delta;
+              } else {
+                descent -= delta;
+              }
+            }
+          }
+
+          points.push(point);
+          previousPoint = point;
+        }
+      }
+
+      if (points.length < 2) {
+        throw new Error("La trace GPX contient trop peu de points.");
+      }
+
+      return {
+        title: routeTitle,
+        trackCount: tracks.length,
+        segmentCount: segments.length,
+        points,
+        totalKm: cumulativeDistanceMeters / 1000,
+        ascent,
+        descent
+      };
+    }
+
+    function computeBounds(points) {
+      let minLat = Infinity;
+      let minLon = Infinity;
+      let maxLat = -Infinity;
+      let maxLon = -Infinity;
+
+      for (const p of points) {
+        if (p.lat < minLat) minLat = p.lat;
+        if (p.lon < minLon) minLon = p.lon;
+        if (p.lat > maxLat) maxLat = p.lat;
+        if (p.lon > maxLon) maxLon = p.lon;
+      }
+
+      return { minLat, minLon, maxLat, maxLon };
+    }
+
+    function classifyPoi(tags) {
+      const amenity = tags.amenity || "";
+      const manMade = tags.man_made || "";
+      const shop = tags.shop || "";
+
+      if (WATER_RULES.amenity.has(amenity) || WATER_RULES.man_made.has(manMade)) {
+        return "water";
+      }
+
+      if (SUPPLY_AMENITIES.has(amenity) || SUPPLY_SHOPS.has(shop)) {
+        return "supply";
+      }
+
+      return null;
+    }
+
+    function poiLabel(tags) {
+      return tags.name || tags.brand || tags.operator || "Sans nom";
+    }
+
+    function poiKind(tags) {
+      if (tags.amenity) return tags.amenity;
+      if (tags.shop) return tags.shop;
+      if (tags.man_made) return tags.man_made;
+      return "point";
+    }
+
+    function nearestRoutePoint(lat, lon, points) {
+      let bestIdx = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
+
+      for (let i = 0; i < points.length; i += 1) {
+        const p = points[i];
+        const d = haversineMeters(lat, lon, p.lat, p.lon);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+
+      return { index: bestIdx, distanceMeters: bestDist };
+    }
+
+    function buildOverpassQuery(bounds) {
+      const marginDeg = 0.015;
+      const s = (bounds.minLat - marginDeg).toFixed(6);
+      const w = (bounds.minLon - marginDeg).toFixed(6);
+      const n = (bounds.maxLat + marginDeg).toFixed(6);
+      const e = (bounds.maxLon + marginDeg).toFixed(6);
+
+      return `[out:json][timeout:90];
+(
+  node["amenity"="drinking_water"](${s},${w},${n},${e});
+  way["amenity"="drinking_water"](${s},${w},${n},${e});
+  node["amenity"="fountain"](${s},${w},${n},${e});
+  way["amenity"="fountain"](${s},${w},${n},${e});
+  node["man_made"="water_tap"](${s},${w},${n},${e});
+  way["man_made"="water_tap"](${s},${w},${n},${e});
+  node["amenity"~"bar|cafe|restaurant|fast_food|pub|biergarten|food_court|ice_cream"](${s},${w},${n},${e});
+  way["amenity"~"bar|cafe|restaurant|fast_food|pub|biergarten|food_court|ice_cream"](${s},${w},${n},${e});
+  node["shop"~"supermarket|convenience|bakery|greengrocer|butcher"](${s},${w},${n},${e});
+  way["shop"~"supermarket|convenience|bakery|greengrocer|butcher"](${s},${w},${n},${e});
+);
+out center tags;`;
+    }
+
+    async function queryOverpass(query) {
+      const endpoints = [
+        "https://overpass-api.de/api/interpreter",
+        "https://lz4.overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter"
+      ];
+
+      let lastError = null;
+
+      for (const endpoint of endpoints) {
+        try {
+          const payload = new URLSearchParams({ data: query });
+          const response = await fetch(endpoint, {
+            method: "POST",
+            body: payload.toString(),
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+              Accept: "application/json"
+            }
+          });
+          if (!response.ok) {
+            const bodyText = await response.text().catch(() => "");
+            throw new Error(`Overpass ${response.status}${bodyText ? `: ${bodyText.slice(0, 120)}` : ""}`);
+          }
+          return await response.json();
+        } catch (error) {
+          lastError = error;
+        }
+      }
+
+      throw lastError || new Error("Impossible de joindre Overpass.");
+    }
+
+    function normalizeOverpassElement(element) {
+      const lat = element.lat ?? element.center?.lat;
+      const lon = element.lon ?? element.center?.lon;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      return { lat, lon, tags: element.tags || {} };
+    }
+
+    function createMap() {
+      map = L.map("map", { preferCanvas: true });
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"
+      }).addTo(map);
+
+      routeLayer = L.layerGroup().addTo(map);
+      waterLayer = L.layerGroup().addTo(map);
+      supplyLayer = L.layerGroup().addTo(map);
+      supplyOnTrackLayer = L.layerGroup().addTo(map);
+    }
+
+    function bikeIcon() {
+      return L.divIcon({
+        className: "bike-sync-marker",
+        html: '<div class="bike-pin"><i class="fa-solid fa-bicycle"></i></div>',
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      });
+    }
+
+    function renderRoute(points) {
+      routeLayer.clearLayers();
+      const latLngs = points.map((p) => [p.lat, p.lon]);
+
+      const polyline = L.polyline(latLngs, {
+        color: "#1f6feb",
+        weight: 4,
+        opacity: 0.95
+      }).addTo(routeLayer);
+
+      map.fitBounds(polyline.getBounds(), { padding: [20, 20] });
+
+      if (!syncMarker) {
+        syncMarker = L.marker(latLngs[0], {
+          icon: bikeIcon(),
+          zIndexOffset: 1000,
+          interactive: false
+        }).addTo(map);
+      } else {
+        syncMarker.setLatLng(latLngs[0]);
+      }
+    }
+
+    function renderPois(layer, pois, iconClass, color) {
+      layer.clearLayers();
+
+      const icon = L.divIcon({
+        className: "",
+        html: `<div class="${iconClass}"></div>`,
+        iconSize: [16, 16],
+        iconAnchor: [8, 8]
+      });
+
+      for (const poi of pois) {
+        const marker = L.marker([poi.lat, poi.lon], { icon });
+        marker.bindPopup(`
+          <div class="popup-title">${poi.name}</div>
+          <div>${poi.kind}</div>
+          <div class="popup-meta">A ${Math.round(poi.distanceToRouteM)} m de la trace</div>
+        `);
+        marker.addTo(layer);
+      }
+
+      if (!pois.length) {
+        const center = routePoints[Math.floor(routePoints.length / 2)];
+        if (center) {
+          L.circleMarker([center.lat, center.lon], {
+            radius: 2,
+            color,
+            opacity: 0
+          }).addTo(layer);
+        }
+      }
+    }
+
+    function groupSupplyStops(supplyPoints) {
+      const sorted = [...supplyPoints].sort((a, b) => a.routeKm - b.routeKm);
+      const groups = [];
+
+      for (const poi of sorted) {
+        const last = groups[groups.length - 1];
+        if (!last || Math.abs(poi.routeKm - last.anchorKm) > TRACK_GROUPING_DISTANCE_KM) {
+          groups.push({
+            anchorIndex: poi.routeIndex,
+            anchorKm: poi.routeKm,
+            pois: [poi]
+          });
+          continue;
+        }
+
+        last.pois.push(poi);
+      }
+
+      return groups.map((group) => {
+        const closest = group.pois.reduce((best, current) =>
+          current.distanceToRouteM < best.distanceToRouteM ? current : best,
+          group.pois[0]
+        );
+
+        const uniqueKinds = new Set(group.pois.map((p) => p.kind));
+
+        return {
+          routeIndex: closest.routeIndex,
+          routeKm: closest.routeKm,
+          lat: routePoints[closest.routeIndex].lat,
+          lon: routePoints[closest.routeIndex].lon,
+          count: group.pois.length,
+          kinds: Array.from(uniqueKinds),
+          names: group.pois.slice(0, 8).map((p) => p.name)
+        };
+      });
+    }
+
+    function renderSupplyStops(stops) {
+      supplyOnTrackLayer.clearLayers();
+
+      for (const stop of stops) {
+        const marker = L.circleMarker([stop.lat, stop.lon], {
+          radius: 6,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: "#ea580c",
+          fillOpacity: 0.95
+        });
+
+        marker.bindPopup(`
+          <div class="popup-title">Ravitaillement sur trace - km ${stop.routeKm.toFixed(1)}</div>
+          <div>${stop.count} point(s) proche(s)</div>
+          <div class="popup-meta">Types: ${stop.kinds.join(", ")}</div>
+          <div class="popup-meta">Exemples: ${stop.names.join(" | ")}</div>
+        `);
+
+        marker.addTo(supplyOnTrackLayer);
+      }
+    }
+
+    function updateStats(totalKm, ascent, descent) {
+      document.getElementById("statDistance").textContent = formatKm(totalKm);
+      document.getElementById("statAscent").textContent = formatMeters(ascent);
+      document.getElementById("statDescent").textContent = formatMeters(descent);
+      document.getElementById("statWater").textContent = `${waterPois.length}`;
+      document.getElementById("statSupply").textContent = `${supplyPois.length}`;
+    }
+
+    function updateSyncInfo(index) {
+      const p = routePoints[index];
+      if (!p) return;
+      const ele = Number.isFinite(p.ele) ? `${Math.round(p.ele)} m` : "alt. n/d";
+      document.getElementById("syncInfo").textContent = `km ${p.distKm.toFixed(1)} / ${ele}`;
+    }
+
+    function moveSyncMarker(index) {
+      const p = routePoints[index];
+      if (!p || !syncMarker) return;
+      syncMarker.setLatLng([p.lat, p.lon]);
+      updateSyncInfo(index);
+    }
+
+    function buildProfile(points) {
+      const canvas = document.getElementById("profileChart");
+      const ctx = canvas.getContext("2d");
+
+      if (profileChart) {
+        profileChart.destroy();
+      }
+
+      const data = points.map((p) => ({ x: p.distKm, y: Number.isFinite(p.ele) ? p.ele : null }));
+
+      profileChart = new Chart(ctx, {
+        type: "line",
+        data: {
+          datasets: [
+            {
+              label: "Altitude",
+              data,
+              borderColor: "#1f6feb",
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.1,
+              spanGaps: true,
+              fill: {
+                target: "origin",
+                above: "rgba(31, 111, 235, 0.12)"
+              }
+            }
+          ]
+        },
+        options: {
+          animation: false,
+          maintainAspectRatio: false,
+          parsing: false,
+          interaction: {
+            mode: "nearest",
+            intersect: false,
+            axis: "x"
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title(items) {
+                  const x = items[0]?.parsed?.x ?? 0;
+                  return `km ${x.toFixed(1)}`;
+                },
+                label(context) {
+                  const y = context.parsed?.y;
+                  return Number.isFinite(y) ? `Altitude: ${Math.round(y)} m` : "Altitude: n/d";
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              type: "linear",
+              title: { display: true, text: "Distance (km)" },
+              grid: { color: "rgba(47, 63, 72, 0.08)" }
+            },
+            y: {
+              title: { display: true, text: "Altitude (m)" },
+              grid: { color: "rgba(47, 63, 72, 0.08)" }
+            }
+          },
+          onHover(event, activeElements) {
+            if (!activeElements.length) return;
+            const index = activeElements[0].index;
+            moveSyncMarker(index);
+          },
+          onClick(event, activeElements) {
+            if (!activeElements.length) return;
+            const index = activeElements[0].index;
+            moveSyncMarker(index);
+            map.panTo([routePoints[index].lat, routePoints[index].lon], { animate: true, duration: 0.25 });
+          }
+        }
+      });
+
+      moveSyncMarker(0);
+    }
+
+    async function loadPoisForRoute() {
+      setStatus("Chargement des POI OpenStreetMap...");
+      const bounds = computeBounds(routePoints);
+      const query = buildOverpassQuery(bounds);
+      const data = await queryOverpass(query);
+      const normalized = (data.elements || [])
+        .map(normalizeOverpassElement)
+        .filter(Boolean);
+
+      const unique = new Map();
+      for (const poi of normalized) {
+        const key = `${poi.lat.toFixed(6)}|${poi.lon.toFixed(6)}|${poi.tags.name || ""}|${poi.tags.amenity || poi.tags.shop || poi.tags.man_made || ""}`;
+        if (!unique.has(key)) unique.set(key, poi);
+      }
+
+      const filteredWater = [];
+      const filteredSupply = [];
+
+      for (const poi of unique.values()) {
+        const category = classifyPoi(poi.tags);
+        if (!category) continue;
+
+        const nearest = nearestRoutePoint(poi.lat, poi.lon, routePoints);
+        if (nearest.distanceMeters > MAX_POI_DISTANCE_METERS) continue;
+
+        const enrichedPoi = {
+          lat: poi.lat,
+          lon: poi.lon,
+          name: poiLabel(poi.tags),
+          kind: poiKind(poi.tags),
+          routeIndex: nearest.index,
+          routeKm: routePoints[nearest.index].distKm,
+          distanceToRouteM: nearest.distanceMeters,
+          tags: poi.tags
+        };
+
+        if (category === "water") {
+          filteredWater.push(enrichedPoi);
+        } else if (category === "supply") {
+          filteredSupply.push(enrichedPoi);
+        }
+      }
+
+      waterPois = filteredWater;
+      supplyPois = filteredSupply;
+      supplyStops = groupSupplyStops(supplyPois);
+
+      renderPois(waterLayer, waterPois, "water-icon", "#0ea5e9");
+      renderPois(supplyLayer, supplyPois, "supply-icon", "#f97316");
+      renderSupplyStops(supplyStops);
+
+      document.getElementById("statWater").textContent = `${waterPois.length}`;
+      document.getElementById("statSupply").textContent = `${supplyPois.length}`;
+
+      setStatus(`POI charges: ${waterPois.length} eau, ${supplyPois.length} ravitaillement`, "ok");
+    }
+
+    function connectLayerToggles() {
+      document.getElementById("toggleWater").addEventListener("change", (event) => {
+        if (event.target.checked) {
+          map.addLayer(waterLayer);
+        } else {
+          map.removeLayer(waterLayer);
+        }
+      });
+
+      document.getElementById("toggleSupply").addEventListener("change", (event) => {
+        if (event.target.checked) {
+          map.addLayer(supplyLayer);
+        } else {
+          map.removeLayer(supplyLayer);
+        }
+      });
+
+      document.getElementById("toggleSupplyOnTrack").addEventListener("change", (event) => {
+        if (event.target.checked) {
+          map.addLayer(supplyOnTrackLayer);
+        } else {
+          map.removeLayer(supplyOnTrackLayer);
+        }
+      });
+    }
+
+    async function loadRouteFromText(gpxText) {
+      const parsed = parseGpx(gpxText);
+      routeTitle = parsed.title;
+      routePoints = parsed.points;
+      waterPois = [];
+      supplyPois = [];
+      supplyStops = [];
+      waterLayer.clearLayers();
+      supplyLayer.clearLayers();
+      supplyOnTrackLayer.clearLayers();
+
+      document.getElementById("routeTitle").textContent = routeTitle;
+      document.getElementById("routeInfo").textContent = `${parsed.points.length} points, ${parsed.trackCount} trace(s), ${parsed.segmentCount} segment(s)`;
+      updateStats(parsed.totalKm, parsed.ascent, parsed.descent);
+
+      renderRoute(routePoints);
+      buildProfile(routePoints);
+
+      try {
+        await loadPoisForRoute();
+      } catch (error) {
+        setStatus(`Trace chargee, mais POI indisponibles (${error.message})`, "error");
+      }
+    }
+
+    async function loadDefaultRoute() {
+      setStatus("Chargement du GPX...");
+
+      const response = await fetch(DEFAULT_GPX_FILE);
+      if (!response.ok) {
+        throw new Error(`Impossible de lire ${DEFAULT_GPX_FILE}`);
+      }
+      const gpxText = await response.text();
+      await loadRouteFromText(gpxText);
+    }
+
+    function connectGpxInput() {
+      const input = document.getElementById("gpxInput");
+      input.addEventListener("change", async (event) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+
+        setStatus(`Import de ${file.name}...`);
+        const text = await file.text();
+        await loadRouteFromText(text);
+      });
+    }
+
+    async function init() {
+      createMap();
+      connectLayerToggles();
+      connectGpxInput();
+
+      try {
+        await loadDefaultRoute();
+      } catch (error) {
+        setStatus(`Charge la trace via le bouton Import GPX (${error.message})`, "error");
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
